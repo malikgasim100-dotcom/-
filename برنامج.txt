@@ -1,0 +1,261 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/Animation"
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_match"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="16dp"
+    android:backgroundColor="#F5F5F5">
+
+    <!-- حقول الإدخال -->
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+        
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <EditText android:id="@+id/etName" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="اسم العميل" />
+            <EditText android:id="@+id/etTruckType" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="نوع القاطرة" />
+            <EditText android:id="@+id/etPhone" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="رقم الهاتف" android:inputType="phone" />
+            <EditText android:id="@+id/etPlateNumber" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="رقم لوحة الشاحنة" />
+            <EditText android:id="@+id/etQuantity" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="الكمية" android:inputType="number" />
+            <EditText android:id="@+id/etInvoice" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="رقم الفاتورة (تلقائي أو باركود)" />
+
+            <!-- التنبيه الأحمر للمشغل عند التكرار -->
+            <TextView android:id="@+id/tvWarning" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#FF0000" android:textStyle="bold" android:visibility="gone" android:text="⚠️ تنبيه: هذا العميل مسجل مسبقاً!" />
+
+            <!-- أزرار التحكم والعمليات -->
+            <GridLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:columnCount="2"
+                android:rowCount="5"
+                android:layout_marginTop="10dp">
+
+                <Button android:id="@+id/btnSave" android:text="حفظ وتدقيق" />
+                <Button android:id="@+id/btnBarcode" android:text="مسح الباركود" />
+                <Button android:id="@+id/btnImportExcel" android:text="استيراد Excel" />
+                <Button android:id="@+id/btnDailyReport" android:text="كشف يومي PDF" />
+                <Button android:id="@+id/btnClientsReport" android:text="كشف العملاء PDF" />
+                <Button android:id="@+id/btnClearDay" android:text="تصفير اليوم" />
+                <Button android:id="@+id/btnSort" android:text="ترتيب القوائم" />
+                <Button android:id="@+id/btnDeleteAll" android:text="مسح كل البيانات" android:backgroundTint="#FF4444"/>
+            </GridLayout>
+            
+        </LinearLayout>
+    </ScrollView>
+
+    <!-- عرض البيانات -->
+    <ListView
+        android:id="@+id/listView"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:layout_marginTop="10dp"/>
+        
+</LinearLayout>
+package com.logistics.app;
+
+import android.app.Activity;
+import android.os.Bundle;
+import android.view.View;
+import android.widget.*;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.graphics.Color;
+import java.util.ArrayList;
+import java.util.HashSet;
+
+public class MainActivity extends Activity {
+
+    // تعريف العناصر
+    EditText etName, etTruckType, etPhone, etPlateNumber, etQuantity, etInvoice;
+    TextView tvWarning;
+    Button btnSave, btnBarcode, btnImportExcel, btnDailyReport, btnClientsReport, btnClearDay, btnSort, btnDeleteAll;
+    ListView listView;
+
+    // قاعدة البيانات المحلية (مصفوفة لتخزين البيانات مؤقتاً ومحلياً مجاناً)
+    ArrayList<ClientModel> dataList = new ArrayList<>();
+    ArrayList<ClientModel> archiveDatabase = new ArrayList<>(); // قاعدة الحفظ المسبق للاقتراحات
+    ArrayAdapter<String> adapter;
+    ArrayList<String> displayList = new ArrayList<>();
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(R.layout.main);
+
+        // ربط العناصر
+        initViews();
+
+        // 1. ميزة التعبئة التلقائية والحفظ المسبق عند الكتابة
+        setupAutoSuggest();
+
+        // 2. زر الحفظ مع فحص التكرار الذكي (استثناء الكمية ونوع القاطرة)
+        btnSave.setOnClickListener(v -> saveRecord());
+
+        // 3. تصفير حساب اليوم
+        btnClearDay.setOnClickListener(v -> {
+            dataList.clear();
+            updateListView();
+            Toast.makeText(this, "تم تصفير حساب اليوم بنجاح", Toast.LENGTH_SHORT).show();
+        });
+
+        // 4. حذف جميع البيانات
+        btnDeleteAll.setOnClickListener(v -> {
+            dataList.clear();
+            archiveDatabase.clear();
+            updateListView();
+            Toast.makeText(this, "تم مسح كافة البيانات نهائياً", Toast.LENGTH_SHORT).show();
+        });
+        
+        // 5. ترتيب القوائم والاصناف تصاعدياً حسب الاسم
+        btnSort.setOnClickListener(v -> {
+            dataList.sort((o1, o2) -> o1.name.compareToIgnoreCase(o2.name));
+            updateListView();
+        });
+    }
+
+    private void initViews() {
+        etName = findViewById(R.id.etName);
+        etTruckType = findViewById(R.id.etTruckType);
+        etPhone = findViewById(R.id.etPhone);
+        etPlateNumber = findViewById(R.id.etPlateNumber);
+        etQuantity = findViewById(R.id.etQuantity);
+        etInvoice = findViewById(R.id.etInvoice);
+        tvWarning = findViewById(R.id.tvWarning);
+        btnSave = findViewById(R.id.btnSave);
+        btnBarcode = findViewById(R.id.btnBarcode);
+        btnImportExcel = findViewById(R.id.btnImportExcel);
+        btnDailyReport = findViewById(R.id.btnDailyReport);
+        btnClientsReport = findViewById(R.id.btnClientsReport);
+        btnClearDay = findViewById(R.id.btnClearDay);
+        btnSort = findViewById(R.id.btnSort);
+        btnDeleteAll = findViewById(R.id.btnDeleteAll);
+        listView = findViewById(R.id.listView);
+        
+        adapter = new ArraySub<String>(this, android.R.layout.simple_list_item_1, displayList);
+        listView.setAdapter(adapter);
+    }
+
+    // منطق فحص البيانات المكررة والحفظ التلقائي
+    private void saveRecord() {
+        String name = etName.getText().toString().trim();
+        String type = etTruckType.getText().toString().trim();
+        String phone = etPhone.getText().toString().trim();
+        String plate = etPlateNumber.getText().toString().trim();
+        String qty = etQuantity.getText().toString().trim();
+        String inv = etInvoice.getText().toString().trim();
+
+        if(name.isEmpty() || phone.isEmpty() || plate.isEmpty()) {
+            Toast.makeText(this, "يرجى ملء الحقول الأساسية لضمان عدم التكرار", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        ClientModel newRecord = new ClientModel(name, type, phone, plate, qty, inv);
+
+        // التحقق من التكرار الكامل (تطابق الاسم، الهاتف، واللوحة)
+        boolean isDuplicate = false;
+        for (ClientModel item : dataList) {
+            if (item.name.equals(name) && item.phone.equals(phone) && item.plateNumber.equals(plate)) {
+                isDuplicate = true;
+                break;
+            }
+        }
+
+        if (isDuplicate) {
+            tvWarning.setVisibility(View.VISIBLE); // إشارة حمراء للمستخدم
+            Toast.makeText(this, "خطأ: هذا السجل موجود بالفعل بالكامل، سيتم تجاهله تلقائياً!", Toast.LENGTH_LONG).show();
+            // حذف تلقائي ومسح نهائي للبيانات المكررة بالكامل فلا تضاف للمصفوفة
+        } else {
+            tvWarning.setVisibility(View.GONE);
+            dataList.add(newRecord);
+            
+            // إضافة السجل لقاعدة الحفظ المسبق إذا لم يكن موجوداً
+            if(!checkArchiveExists(newRecord)){
+                archiveDatabase.add(newRecord);
+            }
+            
+            updateListView();
+            clearInputs();
+            Toast.makeText(this, "تم الحفظ بنجاح", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    // منطق تعبئة البيانات تلقائياً بناءً على الحفظ المسبق (الاسم أو الهاتف أو اللوحة)
+    private void setupAutoSuggest() {
+        TextWatcher watcher = new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                String query = s.toString().trim();
+                if(query.length() > 2) { // يبدأ البحث بعد كتابة 3 أحرف
+                    for(ClientModel archive : archiveDatabase) {
+                        if(archive.name.contains(query) || archive.phone.contains(query) || archive.plateNumber.contains(query)) {
+                            // ملء الحقول تلقائياً كـ اقتراح ذكي
+                            etName.setText(archive.name);
+                            etPhone.setText(archive.phone);
+                            etPlateNumber.setText(archive.plateNumber);
+                            etTruckType.setText(archive.truckType);
+                            break;
+                        }
+                    }
+                }
+            }
+            @Override public void afterTextChanged(Editable s) {}
+        };
+        etName.addTextChangedListener(watcher);
+        etPhone.addTextChangedListener(watcher);
+        etPlateNumber.addTextChangedListener(watcher);
+    }
+
+    private boolean checkArchiveExists(ClientModel model) {
+        for(ClientModel a : archiveDatabase) {
+            if(a.name.equals(model.name) && a.phone.equals(model.phone)) return true;
+        }
+        return false;
+    }
+
+    private void updateListView() {
+        displayList.clear();
+        double totalQty = 0;
+        
+        for (ClientModel item : dataList) {
+            // حساب إجمالي قائمة الكميات
+            try { totalQty += Double.parseDouble(item.quantity); } catch (Exception e){}
+            // عرض تفاصيل السجل اليومي مع رقم الفاتورة
+            displayList.add("الاسم: " + item.name + " | اللوحة: " + item.plateNumber + " | الفاتورة: " + item.invoice);
+        }
+        
+        adapter.notifyDataSetChanged();
+    }
+
+    private void clearInputs() {
+        etName.setText(""); etTruckType.setText(""); etPhone.setText("");
+        etPlateNumber.setText(""); etQuantity.setText(""); etInvoice.setText("");
+    }
+
+    // صنف (Model) لتمثيل بيانات العميل والشاحنة
+    static class ClientModel {
+        String name, truckType, phone, plateNumber, quantity, invoice;
+        ClientModel(String n, String t, String p, String pl, String q, String inv) {
+            this.name = n; this.truckType = t; this.phone = p;
+            this.plateNumber = pl; this.quantity = q; this.invoice = inv;
+        }
+    }
+}
+// مقتطف منطق كشف العملاء النقي
+HashSet<String> uniqueClients = new HashSet<>();
+int totalUniqueClients = 0;
+
+for(ClientModel item : dataList) {
+    if(!uniqueClients.contains(item.name)) {
+        uniqueClients.add(item.name);
+        totalUniqueClients++;
+        // هنا يتم كتابة السطر في الـ PDF (الاسم، الهاتف، اللوحة، الكمية فقط) بدون رقم الفاتورة
+    }
+}
+// الناتج النهائي للكشف يعرض: "إجمالي عدد العملاء الفريدين: " + totalUniqueClients
